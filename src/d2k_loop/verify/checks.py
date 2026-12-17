@@ -1,0 +1,122 @@
+"""Deterministic data-quality checks.
+
+Principle: only verified records become training labels. Every check is a
+plain physics or bookkeeping test; no language model decides whether a
+number is right.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from d2k_loop.schema import Composition, LSVCurve
+from d2k_loop.verify.audit import FAIL, PASS, WARN, AuditLog
+
+
+@dataclass
+class Thresholds:
+    composition_sum_tol: float = 0.03     # |sum(x) - 1| above this -> WARN
+    composition_sum_fail: float = 0.10    # ... above this -> FAIL
+    min_points: int = 20                  # LSV samples
+    j_target: float = 10.0                # mA/cm^2
+    tafel_range_mV_dec: tuple[float, float] = (20.0, 250.0)
+    noise_rel_max: float = 0.15           # relative jitter of j in the fit window -> WARN
+    noise_rel_fail: float = 0.40          # ... above this the curve is unusable -> FAIL
+    descriptor_disagreement_eV: float = 0.20  # ML potential vs DFT spot check
+
+
+def check_composition(comp: Composition, log: AuditLog, subject: str,
+                      thr: Thresholds | None = None) -> bool:
+    thr = thr or Thresholds()
+    dev = abs(comp.total - 1.0)
+    if any(v < 0 for v in comp.fractions.values()):
+        log.add(subject, "ingest", "composition_nonnegative", FAIL, detail="negative fraction")
+        return False
+    status = PASS if dev <= thr.composition_sum_tol else (
+        WARN if dev <= thr.composition_sum_fail else FAIL)
+    log.add(subject, "ingest", "composition_sum", status, value=dev,
+            threshold=thr.composition_sum_tol)
+    return status != FAIL
+
+
+def check_lsv(curve: LSVCurve, log: AuditLog, subject: str,
+              thr: Thresholds | None = None) -> bool:
+    """Structural checks on a voltammogram before any metric is extracted."""
+    thr = thr or Thresholds()
+    e = np.asarray(curve.potential_V_RHE, float)
+    j = np.asarray(curve.current_mA_cm2, float)
+    ok = True
+
+    if e.size != j.size or e.size < thr.min_points:
+        log.add(subject, "lsv", "length", FAIL, value=float(e.size),
+                threshold=float(thr.min_points), detail="too few or mismatched samples")
+        return False
+    if not (np.isfinite(e).all() and np.isfinite(j).all()):
+        log.add(subject, "lsv", "finite_values", FAIL, detail="NaN or inf in curve")
+        return False
+    if not np.all(np.diff(e) > 0):
+        log.add(subject, "lsv", "monotonic_potential", FAIL,
+                detail="potential sweep not strictly increasing")
+        ok = False
+    if j.max() < thr.j_target:
+        log.add(subject, "lsv", "reaches_target_current", FAIL, value=float(j.max()),
+                threshold=thr.j_target, detail="never reaches target current density")
+        ok = False
+    if not curve.ir_corrected:
+        log.add(subject, "lsv", "ir_corrected", WARN,
+                detail="not iR-corrected; overpotential is an upper bound")
+    if ok:
+        log.add(subject, "lsv", "structure", PASS)
+    return ok
+
+
+def check_metrics(eta_mV: float | None, tafel_mV_dec: float | None, curve: LSVCurve,
+                  log: AuditLog, subject: str, thr: Thresholds | None = None) -> bool:
+    thr = thr or Thresholds()
+    if eta_mV is None:
+        log.add(subject, "metrics", "eta_extracted", FAIL)
+        return False
+    if eta_mV <= 0:
+        log.add(subject, "metrics", "eta_physical", FAIL, value=eta_mV,
+                detail="non-positive OER overpotential")
+        return False
+    log.add(subject, "metrics", "eta_extracted", PASS, value=eta_mV)
+
+    if tafel_mV_dec is None:
+        log.add(subject, "metrics", "tafel_fit", WARN, detail="too few points in fit window")
+    else:
+        lo, hi = thr.tafel_range_mV_dec
+        log.add(subject, "metrics", "tafel_plausible",
+                PASS if lo <= tafel_mV_dec <= hi else WARN, value=tafel_mV_dec,
+                detail=None if lo <= tafel_mV_dec <= hi else "outside typical OER range")
+
+    # Noise: residual of log10(j) about a straight line in the Tafel window.
+    e = np.asarray(curve.potential_V_RHE, float)
+    j = np.asarray(curve.current_mA_cm2, float)
+    m = (j >= 1.0) & (j <= thr.j_target)
+    if m.sum() >= 5:
+        logj = np.log10(j[m])
+        resid = logj - np.polyval(np.polyfit(e[m], logj, 1), e[m])
+        rel = float(np.std(10 ** resid - 1.0))
+        status = (PASS if rel <= thr.noise_rel_max
+                  else WARN if rel <= thr.noise_rel_fail else FAIL)
+        log.add(subject, "metrics", "signal_noise", status, value=rel,
+                threshold=thr.noise_rel_max,
+                detail="first-crossing overpotential unreliable" if status == FAIL else None)
+        if status == FAIL:
+            return False
+    return True
+
+
+def check_descriptor_agreement(ml_value_eV: float, dft_value_eV: float, log: AuditLog,
+                               subject: str, name: str,
+                               thr: Thresholds | None = None) -> bool:
+    """ML-potential descriptor vs a DFT spot check (used from M2 on)."""
+    thr = thr or Thresholds()
+    diff = abs(ml_value_eV - dft_value_eV)
+    status = PASS if diff <= thr.descriptor_disagreement_eV else WARN
+    log.add(subject, "descriptors", f"ml_vs_dft:{name}", status, value=diff,
+            threshold=thr.descriptor_disagreement_eV)
+    return status == PASS

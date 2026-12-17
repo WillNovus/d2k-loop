@@ -42,6 +42,8 @@ git clone <your-repo-url> d2k-loop && cd d2k-loop
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
+# or, with the exact versions in uv.lock:
+uv sync --frozen --extra dev --extra elemental && uv run pytest
 d2k demo                      # synthetic Ni-Fe-V library -> results/demo/
 ```
 

@@ -39,6 +39,3 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "B", "UP", "I"]
-
-[tool.uv.workspace]
-members = ["venv"]

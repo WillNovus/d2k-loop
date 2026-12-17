@@ -19,25 +19,37 @@ def fraction_features(comp: Composition, elements: list[str]) -> dict[str, float
     return {f"x_{e}": c.fractions.get(e, 0.0) for e in elements}
 
 
-def elemental_features(comp: Composition) -> dict[str, float]:
-    """Weighted mean and spread of a few elemental properties."""
+_PROPERTIES = {
+    "electronegativity": lambda el: el.X,
+    "atomic_radius": lambda el: float(el.atomic_radius),
+    "group": lambda el: float(el.group),
+    "row": lambda el: float(el.row),
+    "atomic_mass": lambda el: float(el.atomic_mass),
+    "mendeleev_no": lambda el: float(el.mendeleev_no),
+}
+DEFAULT_PROPERTIES = ("electronegativity", "atomic_radius", "group", "row")
+# the Matminer "mean" features used in the OCx24 paper (Abed et al. 2024)
+OCX24_PROPERTIES = ("electronegativity", "row", "group", "atomic_mass", "atomic_radius",
+                    "mendeleev_no")
+
+
+def elemental_features(comp: Composition, properties: tuple[str, ...] = DEFAULT_PROPERTIES,
+                       spread: bool = True) -> dict[str, float]:
+    """Composition-weighted mean (and, with `spread`, standard deviation) of
+    elemental properties."""
     try:
         from pymatgen.core import Element
     except ImportError as exc:  # pragma: no cover - optional dependency
         raise ImportError("install the 'elemental' extra: pip install -e '.[elemental]'") from exc
 
     c = comp.normalized().fractions
-    props = {
-        "electronegativity": lambda el: el.X,
-        "atomic_radius": lambda el: float(el.atomic_radius),
-        "group": lambda el: float(el.group),
-        "row": lambda el: float(el.row),
-    }
     out: dict[str, float] = {}
-    for name, get in props.items():
+    for name in properties:
+        get = _PROPERTIES[name]
         vals = {e: get(Element(e)) for e in c}
         mean = sum(c[e] * vals[e] for e in c)
-        var = sum(c[e] * (vals[e] - mean) ** 2 for e in c)
         out[f"{name}_mean"] = mean
-        out[f"{name}_std"] = math.sqrt(var)
+        if spread:
+            var = sum(c[e] * (vals[e] - mean) ** 2 for e in c)
+            out[f"{name}_std"] = math.sqrt(var)
     return out

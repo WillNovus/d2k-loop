@@ -25,6 +25,11 @@ class Thresholds:
     noise_rel_max: float = 0.15           # relative jitter of j in the fit window -> WARN
     noise_rel_fail: float = 0.40          # ... above this the curve is unusable -> FAIL
     descriptor_disagreement_eV: float = 0.20  # ML potential vs DFT spot check
+    # OCx24: descriptors come from the computed composition nearest the XRF one
+    descriptor_comp_gap_warn: float = 0.10  # total-variation distance -> WARN
+    descriptor_comp_gap_fail: float = 0.25  # ... above: descriptors describe another material
+    fe_closure_warn_pct: float = 3.0        # |sum of Faradaic efficiencies - 100| -> WARN
+    fe_closure_fail_pct: float = 10.0
 
 
 def check_composition(comp: Composition, log: AuditLog, subject: str,
@@ -120,3 +125,55 @@ def check_descriptor_agreement(ml_value_eV: float, dft_value_eV: float, log: Aud
     log.add(subject, "descriptors", f"ml_vs_dft:{name}", status, value=diff,
             threshold=thr.descriptor_disagreement_eV)
     return status == PASS
+
+
+def check_ocx24_record(log: AuditLog, subject: str, *, targets: dict[str, float],
+                       descriptors: dict[str, float], xrf: Composition,
+                       comp_desc: Composition, target_comp: Composition | None = None,
+                       fe_total_pct: float | None = None,
+                       thr: Thresholds | None = None) -> bool:
+    """One OCx24 experimental target joined to computed descriptors.
+
+    Returns False (never a training label) when a target or descriptor is
+    missing, the XRF composition is unusable, or the descriptors were computed
+    for a different element set or a composition far from the measured one.
+    """
+    thr = thr or Thresholds()
+    ok = True
+    bad_t = [k for k, v in targets.items() if not np.isfinite(v)]
+    log.add(subject, "ingest", "target_finite", FAIL if bad_t else PASS,
+            detail=f"missing: {bad_t}" if bad_t else None)
+    bad_d = [k for k, v in descriptors.items() if not np.isfinite(v)]
+    log.add(subject, "descriptors", "descriptors_finite", FAIL if bad_d else PASS,
+            detail=f"missing: {bad_d}" if bad_d else None)
+    ok &= not bad_t and not bad_d
+    ok &= check_composition(xrf, log, subject, thr)
+
+    xrf_els = {e for e, v in xrf.fractions.items() if v > 0}
+    if target_comp is not None:
+        lost = sorted(set(target_comp.elements) - xrf_els)
+        log.add(subject, "ingest", "target_elements_found", WARN if lost else PASS,
+                detail=f"XRF found none of {lost}: the sample is not the intended alloy"
+                if lost else None)
+    if xrf_els != set(comp_desc.elements):
+        log.add(subject, "descriptors", "descriptor_elements", FAIL,
+                detail=f"XRF {sorted(xrf_els)} vs descriptors {comp_desc.elements}")
+        ok = False
+    gap = xrf.distance(comp_desc)
+    status = (PASS if gap <= thr.descriptor_comp_gap_warn
+              else WARN if gap <= thr.descriptor_comp_gap_fail else FAIL)
+    log.add(subject, "descriptors", "descriptor_composition_gap", status, value=gap,
+            threshold=thr.descriptor_comp_gap_warn,
+            detail=None if status == PASS else
+            f"descriptors computed for {comp_desc.fractions}, XRF measured {xrf.fractions}")
+    ok &= status != FAIL
+
+    if fe_total_pct is not None:
+        dev = abs(fe_total_pct - 100.0)
+        status = (PASS if dev <= thr.fe_closure_warn_pct
+                  else WARN if dev <= thr.fe_closure_fail_pct else FAIL)
+        log.add(subject, "ingest", "fe_closure", status, value=fe_total_pct,
+                threshold=thr.fe_closure_warn_pct,
+                detail=None if status == PASS else "Faradaic efficiencies do not sum to 100%")
+        ok &= status != FAIL
+    return bool(ok)

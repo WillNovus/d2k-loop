@@ -36,6 +36,12 @@ class Composition(BaseModel):
     def vector(self, elements: list[str]) -> list[float]:
         return [self.fractions.get(e, 0.0) for e in elements]
 
+    def distance(self, other: Composition) -> float:
+        """Total-variation distance between the normalized compositions:
+        0 = identical, 1 = no element in common."""
+        a, b = self.normalized().fractions, other.normalized().fractions
+        return 0.5 * sum(abs(a.get(e, 0.0) - b.get(e, 0.0)) for e in set(a) | set(b))
+
 
 class LSVCurve(BaseModel):
     """Linear sweep voltammogram from one measurement area.

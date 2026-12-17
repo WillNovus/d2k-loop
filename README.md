@@ -8,8 +8,9 @@ verified records into activity metrics and descriptors, and proposes the next co
 make. The name comes from *data-to-knowledge (D2K) conversion*: how much usable insight an
 experimental cycle produces from its data.
 
-> Status: **v0.1 scaffold.** The loop runs end to end on a synthetic library. Real-data
-> loaders and ML-potential descriptors are the next milestones (see [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Status: **v0.1 scaffold + M1 baseline.** The loop runs end to end on a synthetic library, and
+> `d2k ocx24-baseline` tests computed descriptors against real experiments (OCx24). ML-potential
+> descriptors are next (see [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## The loop
 
@@ -41,6 +42,8 @@ git clone <your-repo-url> d2k-loop && cd d2k-loop
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
+# or, with the exact versions in uv.lock:
+uv sync --frozen --extra dev --extra elemental && uv run pytest
 d2k demo                      # synthetic Ni-Fe-V library -> results/demo/
 ```
 
@@ -59,6 +62,21 @@ proposing far-off corners. Candidates stay inside the composition range the libr
 **The synthetic data is made up.** It exists to exercise the pipeline, not to say anything
 about Ni-Fe-V chemistry.
 
+### OCx24: do computed descriptors predict experiments?
+
+```bash
+pip install -e ".[elemental]"   # pymatgen, for the elemental-feature baseline
+d2k ocx24-fetch                 # ~700 MB, checksum-verified, into data/raw/ocx24/
+d2k ocx24-baseline              # -> results/ocx24/report.md (~35 min on 8 shared cores)
+d2k ocx24-baseline --reactions HER --no-loo   # the headline comparison only
+d2k ocx24-baseline --report-only              # rewrite the report from saved predictions
+```
+
+First result: the paper's HER model reproduces exactly (MAE 0.080 V, R² 0.59
+leave-one-system-out), but composition-only and elemental-only baselines come
+within 0.003–0.008 V, inside the uncertainty. Details in the M1 section of
+[docs/ROADMAP.md](docs/ROADMAP.md).
+
 Optional extras:
 
 ```bash
@@ -74,6 +92,8 @@ src/d2k_loop/
   schema.py              library point, composition, LSV curve (NOMAD-friendly fields)
   data/sdc.py            overpotential at target current, Tafel slope, iR correction
   data/ocx24.py          OCx24 loader (M1)
+  data/ocx24_fetch.py    OCx24 download with pinned commit and checksums
+  ocx24_baseline.py      descriptors -> experiment: feature sets, models, grouped CV, report
   descriptors/           composition, elemental, OER adsorption (theory + M2 interface)
   verify/                checks and audit log
   planner.py             Gaussian process + expected improvement over the composition simplex

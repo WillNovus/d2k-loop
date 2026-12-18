@@ -177,3 +177,36 @@ def check_ocx24_record(log: AuditLog, subject: str, *, targets: dict[str, float]
                 detail=None if status == PASS else "Faradaic efficiencies do not sum to 100%")
         ok &= status != FAIL
     return bool(ok)
+
+
+def check_ocx24_surface_join(log: AuditLog, subject: str, *, published: dict[str, float],
+                             recomputed: dict[str, float], spread_columns: list[str],
+                             features: dict[str, float], tol: float = 1e-9) -> bool:
+    """Adsorption features rebuilt from OCx24's per-surface table for one record.
+
+    Args:
+        published: the published aggregates (e.g. `H_wulff_energy`).
+        recomputed: the same aggregates rebuilt from the per-surface table
+            with the published fallback imitated. They must agree, or the
+            surfaces selected are not the authors' (FAIL).
+        spread_columns: published columns whose value is the standard
+            deviation of the surface energies rather than an energy (the
+            authors' fallback bug; WARN, since only those columns are wrong).
+        features: the new features, all of which must be finite (FAIL).
+
+    Returns False when the record must not become a label.
+    """
+    dev = float(np.max(np.abs([recomputed[k] - published[k] for k in published])))
+    joined = bool(dev <= tol)
+    log.add(subject, "descriptors", "surface_join_reproduces_published",
+            PASS if joined else FAIL, value=dev, threshold=tol,
+            detail=None if joined else "rebuilt aggregates differ from the published ones: "
+            "the surfaces selected are not the authors'")
+    log.add(subject, "descriptors", "published_aggregate_is_spread",
+            WARN if spread_columns else PASS,
+            detail=f"{spread_columns} hold the standard deviation of the surface energies, "
+            "not an energy" if spread_columns else None)
+    bad = [k for k, v in features.items() if not np.isfinite(v)]
+    log.add(subject, "descriptors", "surface_features_finite", FAIL if bad else PASS,
+            detail=f"missing: {bad}" if bad else None)
+    return joined and not bad

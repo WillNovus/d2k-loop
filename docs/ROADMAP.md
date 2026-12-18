@@ -19,9 +19,12 @@ any lab data.
 - [x] Report error and where it fails; compare with the paper
 - [x] Data-quality checks: descriptor-vs-XRF composition gap, target elements
       missing from XRF, Faradaic-efficiency closure; replicate noise floor
-- [ ] Our own join from `comp_df_241022.csv` (per-surface energies), so the
+- [x] Our own join from `comp_df_241022.csv` (per-surface energies), so the
       descriptors can be re-aggregated and computed at the XRF composition
+      (`d2k ocx24-surfaces`, plan in `docs/M1_surface_features_plan.md`,
+      report in `results/ocx24_surfaces/report.md`)
 - [ ] Inference over the ~19k computed materials, with the M1 caveats attached
+      (deferred: see the follow-up findings)
 
 Findings (leave-one-system-out unless stated):
 
@@ -46,6 +49,52 @@ Findings (leave-one-system-out unless stated):
 - Plain least squares on composition fractions fails when a held-out system
   contains an element seen only at trace level in training (Hg in Hg-Pd).
   Use ridge on unscaled fractions.
+
+Follow-up findings (features rebuilt from per-surface energies; one test fixed
+in advance, everything else exploratory):
+
+- Bug in the published tables: for samples whose surfaces lack Wulff facet
+  fractions or cleavage energies, the Wulff and Boltzmann features hold the
+  standard deviation of the surface energies instead of the intended mean
+  (39 and 17 of 179 samples). Rebuilding with the bug imitated reproduces
+  every published value to 4e-15 eV. The bug is still on fairchem's main.
+- Fixed, the Wulff feature is as good as the mean (HER R² 0.41 → 0.58), so
+  the paper's ranking of mean over Wulff was mostly the bug. Boltzmann
+  improves less (0.19 → 0.27). The paper's CO2RR Table 2 numbers barely move.
+- Primary test: adding surface features (H and OH mean, 10th/50th/90th
+  percentiles, two ΔG_H volcano terms) to elemental features, ridge, lowers
+  HER MAE from 0.088 to 0.081 V; ΔMAE −0.0074 V, 95% CI −0.0143 to −0.0003.
+  It passes the rule, narrowly: the bound stays below zero under 20 other
+  bootstrap seeds, permutation p = 0.025 one-sided, 30 of 45 systems helped.
+- Against the strongest model without adsorption energies (elemental GP)
+  the gain is 0.003 V and not distinguishable from zero. With all 44
+  training systems, adsorption energies are worth a few mV at most.
+- They matter more when training data are scarce. With 10 training systems,
+  the best model with them beats the best without by 0.014 V (0.099 vs
+  0.113 V, 18 of 20 random subsets); 0.007 V at 20 systems, 0.005 V at 30.
+  That is the regime a new library campaign starts in.
+- Estimating features at the XRF composition instead of the nearest
+  computed one changes nothing (−0.001 V): the nearest is already within
+  1.4 at.% for half the samples.
+- The minimum and maximum over surfaces are dominated by single anomalous
+  surfaces (e.g. H at −2.5 eV on one Ag-Au surface out of 351); percentiles
+  are used instead.
+- GP uncertainties are slightly overconfident under LOCO: 90% intervals
+  hold 85–87% of held-out samples; predicted SD 0.094 V vs RMSE 0.104 V.
+  Inflate by ~10% before using them for expected improvement.
+- Screening does not improve: 8 vs 9 of the 18 most active samples land in
+  the model's top 10%.
+- Inference over the ~19k computed materials stays deferred: the benefit
+  over elemental features is a few mV, below what would change a ranking.
+
+Implication for M2: computed adsorption energies carry real but small
+information about HER activity on these alloys, worth most when few chemical
+systems have been measured. M2 should keep elemental features as the
+baseline every new descriptor must beat, test each descriptor in the
+small-data regime (learning curve), and check whether descriptors beyond
+H/OH binding (surface segregation, oxidation state under bias, phase
+stability) close more of the gap to the noise ceiling (R² ≈ 0.87; models
+are at 0.59).
 
 ## M2 — Adsorption-descriptor agent (2–3 weeks)
 

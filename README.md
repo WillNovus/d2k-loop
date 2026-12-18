@@ -89,7 +89,9 @@ Results so far:
   just excludes zero, and the best elemental-only model comes within 0.003 V.
   The benefit grows when few systems have been measured: 0.014 V with 10.
 
-Details in the M1 section of [docs/ROADMAP.md](docs/ROADMAP.md).
+Details in the M1 section of [docs/ROADMAP.md](docs/ROADMAP.md). The technical whitepaper,
+[docs/WHITEPAPER.md](docs/WHITEPAPER.md), covers the project so far: its place in the
+literature, the questions it asks, every result with figures, and next steps.
 
 Optional extras:
 
@@ -117,6 +119,8 @@ src/d2k_loop/
   agents/graph.py        the same stages as a LangGraph graph
   synthetic.py           synthetic ternary library with injected faults
 tests/                   pytest suite
+docs/WHITEPAPER.md       technical whitepaper: state of the art, results, next steps
+docs/figures/            whitepaper figures and the script that draws them
 docs/ROADMAP.md          milestones
 data/README.md           where to get real datasets
 ```

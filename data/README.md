@@ -28,7 +28,7 @@ the MD5 the authors publish. Re-running only re-verifies.
 | `experimental_data/ExpDataDump_241113*.csv` | every electrochemical measurement (raw, and cleaned); replicates give the noise floor |
 | `experimental_data/XRDDataDump-241113.csv`, `XRFDataDump-241113.csv` | phase matching and measured compositions |
 | `experimental_data/supporting_data/` | batch, sample-ID, post-processing and spark-ablation metadata |
-| `computational_data/comp_df_241022.csv` | per-surface ML and DFT adsorption energies for C, H, OH, CO, CHO, COCOH (the docs say 1.5 GB; the file is 733 MB and matches the published MD5) |
+| `computational_data/comp_df_241022.csv` | per-surface ML and DFT adsorption energies for C, H, OH, CO, CHO, COCOH (the docs say 1.5 GB; the file is 733 MB and matches the published MD5). Read by `d2k ocx24-surfaces` |
 | `computational_data/her_candidates.csv` | the authors' predicted HER candidates |
 | `computational_data/cod_matches_lookup.pkl` | COD-to-OCP structure lookup. A pickle: d2k-loop never loads it, since unpickling runs code |
 

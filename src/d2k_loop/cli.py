@@ -3,6 +3,7 @@
   d2k demo          run the loop on a synthetic ternary library
   d2k ocx24-fetch   download and verify OCx24 into data/raw/ocx24/
   d2k ocx24-baseline  descriptor -> experiment models on OCx24 (milestone M1)
+  d2k ocx24-surfaces  M1 follow-up: features rebuilt from per-surface energies
 """
 
 from __future__ import annotations
@@ -45,6 +46,14 @@ def main() -> None:
     b.add_argument("--seed", type=int, default=0)
     b.add_argument("--report-only", action="store_true",
                    help="rewrite report.md from a finished run's CSVs without refitting")
+    v = sub.add_parser("ocx24-surfaces",
+                       help="adsorption features rebuilt from OCx24's per-surface energies")
+    v.add_argument("--root", type=Path, default=Path("data/raw/ocx24"))
+    v.add_argument("--out", type=Path, default=Path("results/ocx24_surfaces"))
+    v.add_argument("--jobs", type=int, default=-1)
+    v.add_argument("--seed", type=int, default=0)
+    v.add_argument("--report-only", action="store_true",
+                   help="rewrite report.md from a finished run's CSVs without refitting")
     args = ap.parse_args()
     if args.cmd == "demo":
         demo(args.out, args.points, args.seed)
@@ -60,6 +69,13 @@ def main() -> None:
             ocx24_baseline.run(args.root, args.out, reactions=tuple(args.reactions),
                                cvs=("loco",) if args.no_loo else ("loco", "loo"),
                                seed=args.seed, n_jobs=args.jobs)
+        print((args.out / "report.md").read_text())
+    elif args.cmd == "ocx24-surfaces":
+        from d2k_loop import ocx24_surface_study
+        if args.report_only:
+            ocx24_surface_study.rewrite_report(args.root, args.out, args.seed)
+        else:
+            ocx24_surface_study.run(args.root, args.out, seed=args.seed, n_jobs=args.jobs)
         print((args.out / "report.md").read_text())
 
 
